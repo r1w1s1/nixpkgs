@@ -1,0 +1,129 @@
+diff --git a/crates/lib/src/cpu.rs b/crates/lib/src/cpu.rs
+--- a/crates/lib/src/cpu.rs
++++ b/crates/lib/src/cpu.rs
+@@ -386,13 +386,7 @@
+   let freq_mhz = get_cpu_freq_mhz(data);
+   let named = match extract_name(data) {
+     Some(name) => {
+-      // x86 `model name` already ends in `@ <clock>GHz`, which hides the
+-      // ` CPU` that trim() would otherwise strip, so re-trim after cutting.
+-      let clock_free = name.split_once(" @ ").map(|(head, _)| head);
+-      match (freq_mhz, clock_free) {
+-        (Some(_), Some(head)) => writer.push_str(trim(head)),
+-        _ => writer.push_str(name),
+-      }
++      write_normalized_name(writer, name, freq_mhz);
+       true
+     },
+     None => {
+@@ -654,6 +648,37 @@
+   None
+ }
+ 
++/// Write a model without trademark markers, preserving its clock as fallback.
++#[cfg(target_os = "linux")]
++fn write_normalized_name(
++  writer: &mut StackWriter,
++  name: &str,
++  freq_mhz: Option<u32>,
++) {
++  // Re-trim after removing the embedded clock, which can hide a CPU suffix.
++  let normalized = match (freq_mhz, name.split_once(" @ ")) {
++    (Some(_), Some((head, _))) => trim(head),
++    _ => name,
++  };
++  let mut rest = normalized;
++  while let Some(index) = rest.find('(') {
++    let (head, suffix) = rest.split_at(index);
++    writer.push_str(head);
++    rest = suffix;
++    if let Some(tail) = rest
++      .strip_prefix("(R)")
++      .or_else(|| rest.strip_prefix("(TM)"))
++      .or_else(|| rest.strip_prefix("(tm)"))
++    {
++      rest = tail;
++    } else {
++      writer.push_byte(b'(');
++      rest = rest.strip_prefix('(').unwrap_or(rest);
++    }
++  }
++  writer.push_str(rest);
++}
++
+ /// Strip noise from model names.
+ #[cfg(target_os = "linux")]
+ fn trim(name: &str) -> &str {
+@@ -683,3 +708,72 @@
+ 
+   rest.trim_ascii_start()
+ }
++
++#[cfg(test)]
++#[cfg(target_os = "linux")]
++mod tests {
++  use core::mem::MaybeUninit;
++
++  use super::*;
++
++  fn check(name: &str, freq_mhz: Option<u32>, expected: &str) {
++    let mut buf = [MaybeUninit::uninit(); 256];
++    let mut writer = StackWriter::new(&mut buf);
++    write_normalized_name(&mut writer, trim(name), freq_mhz);
++    assert_eq!(
++      writer.written(),
++      expected.as_bytes(),
++      "normalized CPU model"
++    );
++  }
++
++  #[test]
++  fn intel_trademark_markers() {
++    check(
++      "11th Gen Intel(R) Core(TM) i7-1185G7 @ 3.00GHz",
++      Some(4800),
++      "11th Gen Intel Core i7-1185G7",
++    );
++    check("Intel(R) Core(tm) i5 CPU", None, "Intel Core i5");
++  }
++
++  #[test]
++  fn amd_model_names() {
++    check(
++      "AMD Ryzen 7 5800X 8-Core Processor",
++      Some(4700),
++      "AMD Ryzen 7 5800X",
++    );
++    check(
++      "AMD Ryzen 7 PRO 5850U with Radeon Graphics",
++      None,
++      "AMD Ryzen 7 PRO 5850U with Radeon Graphics",
++    );
++  }
++
++  #[test]
++  fn embedded_frequency_fallback() {
++    check(
++      "Intel(R) Core(TM) i7-1185G7 @ 3.00GHz",
++      None,
++      "Intel Core i7-1185G7 @ 3.00GHz",
++    );
++    check(
++      "Intel(R) Xeon(R) CPU E5-2680 v4 @ 2.40GHz",
++      Some(3300),
++      "Intel Xeon CPU E5-2680 v4",
++    );
++    check(
++      "Intel(R) Example CPU @ 2.00GHz",
++      Some(3000),
++      "Intel Example",
++    );
++  }
++
++  #[test]
++  fn other_models_and_parentheses() {
++    check("ARM Cortex-A72", Some(1500), "ARM Cortex-A72");
++    check("Example (revision 2) CPU", None, "Example (revision 2)");
++    check("Example (R2) (", None, "Example (R2) (");
++  }
++}

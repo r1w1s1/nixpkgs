@@ -20,6 +20,15 @@ rustPlatform.buildRustPackage (finalAttrs: {
 
   cargoHash = "sha256-kJ8W9CBrVKPOhbefpYXnSyb9OVAAFY16WAwFhzp5J2A=";
 
+  # Local CPU-name normalization with no verified upstream patch URL.
+  patches = [ ./normalize-cpu-model.patch ];
+
+  # The root binary disables tests; select the library's regression tests.
+  cargoTestFlags = [
+    "-p"
+    "microfetch-lib"
+  ];
+
   nativeBuildInputs = lib.optionals stdenv.hostPlatform.isLinux [ mold ];
 
   passthru.updateScript = nix-update-script { };
