@@ -25,6 +25,17 @@ stdenv.mkDerivation (finalAttrs: {
     hash = "sha256-sEheWAZgKVDCEipQTtDLNfDSA2oho9zU9gK2d6W6WSU=";
   };
 
+  # Keep reviewed local copies: these open upstream PRs can still be rebased.
+  patches = [
+    # https://github.com/baskerville/bspwm/pull/1553
+    ./0001-emit-node-remove-for-receptacle.patch
+    # https://github.com/baskerville/bspwm/pull/1541
+    # The local variant restores auto_raise instead of forcing it to true.
+    ./0001-do-not-raise-focused-window.patch
+    # https://github.com/baskerville/bspwm/pull/1552
+    ./0001-fix-presel-feedback-single-monocle.patch
+  ];
+
   buildInputs = [
     libxcb
     libxinerama
